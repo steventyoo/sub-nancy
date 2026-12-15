@@ -631,12 +631,13 @@ DASHBOARD_HTML = """
       <button class="btn-download" onclick="downloadRecentCSV()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> CSV</button>
     </div>
     <div class="filters" style="margin-bottom:20px">
-      <select class="filter-select" id="r-member" onchange="filterRecent()" style="min-width:200px">
-        <option value="">All Members</option>
-      </select>
-      <select class="filter-select" id="r-ticker" onchange="filterRecent()" style="min-width:140px">
-        <option value="">All Tickers</option>
-      </select>
+      <input class="filter-input" id="r-member" list="r-member-list" placeholder="Member — type name, Enter" autocomplete="off"
+        onchange="filterRecent()" onkeydown="if(event.key==='Enter'){event.preventDefault();filterRecent()}" style="min-width:220px">
+      <datalist id="r-member-list"></datalist>
+      <input class="filter-input" id="r-ticker" list="r-ticker-list" placeholder="Ticker — e.g. NFLX" autocomplete="off"
+        oninput="this.value=this.value.toUpperCase()"
+        onchange="filterRecent()" onkeydown="if(event.key==='Enter'){event.preventDefault();filterRecent()}" style="min-width:160px">
+      <datalist id="r-ticker-list"></datalist>
       <select class="filter-select" id="r-type" onchange="filterRecent()">
         <option value="">All Types</option>
         <option value="Purchase">Purchase</option>
@@ -872,16 +873,18 @@ async function loadDropdowns() {
     ]);
     const members = await membersResp.json();
     const tickers = await tickersResp.json();
-    const mSel = document.getElementById('r-member');
-    members.forEach(m => { const o = document.createElement('option'); o.value = m; o.textContent = m; mSel.appendChild(o); });
-    const tSel = document.getElementById('r-ticker');
-    tickers.forEach(t => { const o = document.createElement('option'); o.value = t; o.textContent = t; tSel.appendChild(o); });
+    // Autocomplete suggestions for the type-ahead Member / Ticker boxes
+    const mList = document.getElementById('r-member-list');
+    mList.innerHTML = members.map(m => '<option value="' + String(m).replace(/"/g, '&quot;') + '">').join('');
+    const tList = document.getElementById('r-ticker-list');
+    tList.innerHTML = tickers.map(t => '<option value="' + String(t).replace(/"/g, '&quot;') + '">').join('');
   } catch(e) { console.error('Failed to load filters:', e); }
 }
 
 const RECENT_PAGE = 200;
 window._recentOffset = 0;
 window._recentAll = [];
+window._lastRecentFilter = '|||||';
 
 async function loadRecent() {
   window._recentOffset = 0;
@@ -930,8 +933,14 @@ async function loadMoreRecent(reset) {
 }
 
 async function filterRecent() {
-  const member = document.getElementById('r-member').value;
-  const ticker = document.getElementById('r-ticker').value;
+  const member = document.getElementById('r-member').value.trim();
+  const ticker = document.getElementById('r-ticker').value.trim().toUpperCase();
+  // Typed-box filters fire on both Enter and blur; skip the duplicate call
+  const sig = [member, ticker, document.getElementById('r-type').value, document.getElementById('r-party').value,
+               document.getElementById('r-chamber').value, document.getElementById('r-min-amount').value].join('|');
+  if (sig === window._lastRecentFilter) return;
+  window._lastRecentFilter = sig;
+  if (sig === '|||||') { loadRecent(); return; }
   const txType = document.getElementById('r-type').value;
   const party = document.getElementById('r-party').value;
   const chamber = document.getElementById('r-chamber').value;
@@ -967,6 +976,7 @@ function clearFilters() {
   document.getElementById('r-party').value = '';
   document.getElementById('r-chamber').value = '';
   document.getElementById('r-min-amount').value = '';
+  window._lastRecentFilter = '|||||';
   loadRecent();
 }
 

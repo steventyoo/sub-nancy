@@ -17,10 +17,15 @@ concurrency:
   group: sub-nancy-sync
   cancel-in-progress: false
 
+# contents: write for the keepalive commit; actions: write to re-enable workflows
+permissions:
+  contents: write
+  actions: write
+
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,3 +33,26 @@ jobs:
           python-version: "3.12"
       - name: Run off-Railway sync
         run: python scripts/daily_sync.py
+
+      # GitHub auto-disables scheduled workflows on a repo with no commits for
+      # 60 days ("disabled_inactivity") — that silently stopped this sync AND
+      # the daily alert from Oct 26 to Dec 15 2026. Push a heartbeat commit
+      # once the repo has been quiet for 40 days, and re-assert both workflows
+      # as enabled every run.
+      - name: Keepalive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/sync.yml/enable" || true
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/alert.yml/enable" || true
+          idle_days=$(( ( $(date +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+          echo "days since last commit: $idle_days"
+          if [ "$idle_days" -ge 40 ]; then
+            date -u +%Y-%m-%dT%H:%M:%SZ > .github/keepalive
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/keepalive
+            git commit -m "chore: keepalive so GitHub keeps scheduled workflows enabled"
+            git push
+          fi

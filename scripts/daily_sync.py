@@ -14,10 +14,14 @@ No secrets required — sources are public and the Railway admin endpoints are
 unauthenticated. The Slack webhook lives in Railway's env, not here.
 """
 import json
+import os
 import re
 import sys
 import urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uw_profile_sweep import sweep  # noqa: E402
 
 B = "https://sub-nancy-production.up.railway.app"
 HDR = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -46,26 +50,22 @@ def main():
     # "reported new but nothing persisted" (a real bug) apart from
     # "nothing newer to fetch" (normal on weekends / recess).
     try:
-        total_before = json.load(urllib.request.urlopen(B + "/api/health", timeout=30)).get("total_trades") or 0
+        h0 = json.load(urllib.request.urlopen(B + "/api/health", timeout=30))
+        total_before = h0.get("total_trades") or 0
+        latest_before = (h0.get("latest_filing_date") or "")[:10]
     except Exception:
-        total_before = None
+        total_before, latest_before = None, ""
 
-    # Source 1: Unusual Whales public page
+    # Source 1: Unusual Whales public page. It ignores ?page=N (every page
+    # returns the same newest 100), so one fetch is all it gives.
     raw = []
-    for p in range(1, 13):
-        url = "https://unusualwhales.com/politics" + (f"?page={p}" if p > 1 else "")
-        try:
-            html = get(url)
-        except Exception as e:
-            print(f"UW page {p} fetch failed: {e}")
-            break
+    try:
+        html = get("https://unusualwhales.com/politics")
         m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.+?)</script>', html, re.DOTALL)
-        if not m:
-            break
-        td = json.loads(m.group(1)).get("props", {}).get("pageProps", {}).get("trade_data", [])
-        if not td:
-            break
-        raw.extend(td)
+        if m:
+            raw = json.loads(m.group(1)).get("props", {}).get("pageProps", {}).get("trade_data", [])
+    except Exception as e:
+        print(f"UW page fetch failed: {e}")
     # Small batches: per-trade commits + sector enrichment make a 400-trade
     # ingest slow enough to hit Railway's gateway timeout (502), which loses
     # the returned `new` count even though rows persist. 75/batch finishes
@@ -73,6 +73,16 @@ def main():
     for i in range(0, len(raw), 75):
         new += post("/api/admin/ingest-uw-raw", {"raw": raw[i:i + 75]}).get("new", 0)
     print(f"UW: fetched {len(raw)} raw trades")
+
+    # Source 1b: per-politician UW profiles (newest 100 trades per member).
+    # Covers what the 100-row feed can't. The look-back reaches 7 days before
+    # our newest filing (and at least 14 days), so after an outage the next
+    # run fills the hole on its own.
+    since = (date.today() - timedelta(days=14)).isoformat()
+    if latest_before:
+        since = min(since, (date.fromisoformat(latest_before) - timedelta(days=7)).isoformat())
+    sw = sweep(since)
+    new += sw["new"]
 
     # Source 2: Capitol Trades (redundancy)
     ct_pages = 0
@@ -123,6 +133,9 @@ def main():
     #    0 forever and the data quietly freezes — this catches that directly.
     if len(raw) == 0:
         fail = f"SOURCE EMPTY — Unusual Whales returned 0 parsable trades (parser or page likely changed)"
+    elif sw["profiles"] == 0 or sw["failed"] > sw["profiles"] // 4:
+        fail = (f"UW PROFILE SWEEP BROKEN — {sw['failed']} of {sw['profiles']} profiles failed "
+                "(roster or profile page structure likely changed)")
 
     # 2. Persistence breakage (the bug fixed 2026-08-24): ingest reported new
     #    trades but the row count didn't move. Never fires on a quiet day
