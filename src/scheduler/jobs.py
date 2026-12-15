@@ -55,6 +55,57 @@ def run_scrape_job():
         logger.error(f"Scrape job failed: {e}", exc_info=True)
     finally:
         db.close()
+    check_staleness_and_alert()
+
+
+STALE_DAYS = 7
+
+
+def check_staleness_and_alert():
+    """Independent watchdog that runs on Railway, not GitHub.
+
+    The GitHub Actions sync carries its own watchdog, but if GitHub stops
+    scheduling it (it auto-disabled the workflows for inactivity Oct 26 -
+    Dec 15 2026) that watchdog stops too and nothing complains. This check
+    lives on the always-on Railway box and posts to Slack when the newest
+    filing is more than STALE_DAYS old.
+    """
+    import json
+    import os
+    import urllib.request
+    from datetime import datetime
+
+    from sqlalchemy import func
+
+    from src.db.models import Trade
+
+    webhook = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
+    db = SessionLocal()
+    try:
+        latest = db.query(func.max(Trade.filing_date)).scalar()
+    finally:
+        db.close()
+    if not latest:
+        return
+    days = (datetime.utcnow() - latest).days
+    if days <= STALE_DAYS:
+        return
+    msg = (
+        f":rotating_light: *Sub-Nancy data is stale* — newest filing is {latest:%b %d} "
+        f"({days} days ago). The off-Railway sync is probably not running. Check "
+        "https://github.com/steventyoo/sub-nancy/actions (look for a disabled workflow "
+        "or red runs)."
+    )
+    logger.warning(msg)
+    if not webhook:
+        return
+    try:
+        req = urllib.request.Request(
+            webhook, data=json.dumps({"text": msg}).encode(),
+            headers={"Content-Type": "application/json"}, method="POST")
+        urllib.request.urlopen(req, timeout=15)
+    except Exception as e:
+        logger.error(f"Stale-data Slack alert failed: {e}")
 
 
 def run_email_job():
