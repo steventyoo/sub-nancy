@@ -166,6 +166,17 @@ def main():
         if unfilled > 5:
             fail = (f"INCOMPLETE — {unfilled} trades Unusual Whales lists are missing from our DB "
                     "and could not be ingested (run scripts/completeness_audit.py)")
+        # Duplicates (added 2026-12-16): ~2,600 had accumulated unnoticed. The
+        # ingest check now blocks the known causes; this proves it daily.
+        # Report-only here: deleting needs DB access, done locally with
+        # `python scripts/dedupe_audit.py --fix`.
+        if not fail:
+            from dedupe_audit import main as dedupe
+            dup = dedupe(fix=False)["duplicates"]
+            print(f"DUPLICATES: {dup}")
+            if dup > 10:
+                fail = (f"DUPLICATES — {dup} duplicate trades in the DB "
+                        "(run scripts/dedupe_audit.py --fix locally)")
 
     if fail:
         print(f"::error::{fail}")

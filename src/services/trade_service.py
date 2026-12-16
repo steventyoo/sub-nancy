@@ -1,9 +1,10 @@
 """Business logic for storing and querying trades."""
 
 import logging
+import re
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from src.db.models import Member, Sector, Trade
@@ -299,43 +300,49 @@ def _lookup_yfinance(ticker: str) -> tuple[str | None, str | None, str | None]:
     return None, None, None
 
 
-def trade_exists(db: Session, member_id: int, trade_data: dict) -> bool:
-    """Check for duplicate trade.
+def _norm_desc(s: str | None) -> str:
+    return re.sub(r"\s+", " ", (s or "").lower()).strip()
 
-    Uses a tighter dedup key that includes filing_date and owner so that
-    legitimate same-day trades on the same ticker aren't dropped.
+
+def _day(v):
+    return v.date() if hasattr(v, "date") else v
+
+
+def existing_copies(db: Session, member_id: int, trade_data: dict) -> int:
+    """How many rows we already hold for this trade.
+
+    Identity is member + trade DATE + side + amount bracket + ticker (or, for
+    ticker-less assets, the whitespace/case-normalized description). Two things
+    are deliberately NOT part of identity, because sources disagree on them
+    for the same real trade (these leaks produced ~2,600 duplicates found
+    2026-12-16):
+      * filing date — sources differ by 1-3 days (time zones) and amended
+        filings re-report the same trade weeks later;
+      * a blank owner — one source says "Spouse", another leaves it blank.
+    A named owner still separates trades (Self vs Spouse are different rows).
     """
     filters = [Trade.member_id == member_id]
-
-    if trade_data.get("ticker"):
-        filters.append(Trade.ticker == trade_data["ticker"])
-    if trade_data.get("transaction_date"):
-        filters.append(Trade.transaction_date == trade_data["transaction_date"])
+    td = trade_data.get("transaction_date")
+    filters.append(func.date(Trade.transaction_date) == _day(td) if td else Trade.transaction_date.is_(None))
     if trade_data.get("transaction_type"):
         filters.append(Trade.transaction_type == trade_data["transaction_type"])
     if trade_data.get("amount_low") is not None:
         filters.append(Trade.amount_low == trade_data["amount_low"])
-
-    # Match filing_date by CALENDAR DATE, not exact timestamp. Different
-    # sources stamp the same filing with different times of day (Unusual
-    # Whales uses the scrape time, Capitol Trades uses midnight), so an
-    # exact-timestamp compare treated one real trade as two. The trade date
-    # + amount + owner + ticker already pin the identity; the filing day
-    # only needs to agree to the day.
-    fd = trade_data.get("filing_date")
-    if fd:
-        fd_day = fd.date() if hasattr(fd, "date") else fd
-        filters.append(func.date(Trade.filing_date) == fd_day)
-
-    # Include owner to distinguish self vs spouse vs child trades
+    if trade_data.get("ticker"):
+        filters.append(Trade.ticker == trade_data["ticker"])
+    else:
+        filters.append(or_(Trade.ticker.is_(None), Trade.ticker == ""))
+        desc = func.lower(func.trim(Trade.asset_description))
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            desc = func.regexp_replace(desc, r"\s+", " ", "g")  # SQLite (local dev) lacks it
+        filters.append(desc == _norm_desc(trade_data.get("asset_description")))
     if trade_data.get("owner"):
-        filters.append(Trade.owner == trade_data["owner"])
+        filters.append(or_(Trade.owner == trade_data["owner"], Trade.owner.is_(None)))
+    return db.query(func.count(Trade.id)).filter(and_(*filters)).scalar() or 0
 
-    # Need at least ticker or asset_description to dedup meaningfully
-    if not trade_data.get("ticker") and trade_data.get("asset_description"):
-        filters.append(Trade.asset_description == trade_data["asset_description"])
 
-    return db.query(Trade).filter(and_(*filters)).first() is not None
+def trade_exists(db: Session, member_id: int, trade_data: dict) -> bool:
+    return existing_copies(db, member_id, trade_data) > 0
 
 
 def ingest_trades(db: Session, raw_trades: list[dict]) -> int:
@@ -345,6 +352,13 @@ def ingest_trades(db: Session, raw_trades: list[dict]) -> int:
     Returns the count of new trades inserted.
     """
     new_count = 0
+    # A member can genuinely make the same trade twice on one day (e.g. the
+    # same stock bought in two different IRAs), and a source then lists it
+    # twice. So instead of "skip if any copy exists", insert only while this
+    # source has listed MORE copies of the trade than we already hold. That
+    # keeps real repeats while making re-scrapes and cross-source overlap
+    # (UW + Capitol Trades + eFD ...) idempotent.
+    listed: dict[tuple, int] = {}
 
     for i, raw in enumerate(raw_trades):
         try:
@@ -371,7 +385,11 @@ def ingest_trades(db: Session, raw_trades: list[dict]) -> int:
                 "owner": raw.get("owner"),
             }
 
-            if trade_exists(db, member.id, trade_data):
+            k = (raw.get("source"), member.id, str(_day(raw.get("transaction_date"))),
+                 raw.get("transaction_type"), raw.get("amount_low"),
+                 raw.get("ticker") or _norm_desc(raw.get("asset_description")), raw.get("owner"))
+            listed[k] = listed.get(k, 0) + 1
+            if existing_copies(db, member.id, trade_data) >= listed[k]:
                 continue
 
             trade = Trade(
