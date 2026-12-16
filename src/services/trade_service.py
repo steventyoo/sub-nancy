@@ -322,8 +322,8 @@ def existing_copies(db: Session, member_id: int, trade_data: dict) -> int:
     2026-12-16):
       * filing date — sources differ by 1-3 days (time zones) and amended
         filings re-report the same trade weeks later;
-      * a blank owner — one source says "Spouse", another leaves it blank.
-    A named owner still separates trades (Self vs Spouse are different rows).
+    Owner IS part of identity (blank = the filer). Cross-source copies that
+    differ only by a blank owner are caught by scripts/dedupe_audit.py.
     """
     filters = [Trade.member_id == member_id]
     td = trade_data.get("transaction_date")
@@ -340,8 +340,13 @@ def existing_copies(db: Session, member_id: int, trade_data: dict) -> int:
         if db.bind is not None and db.bind.dialect.name == "postgresql":
             desc = func.regexp_replace(desc, r"\s+", " ", "g")  # SQLite (local dev) lacks it
         filters.append(desc == _norm_desc(trade_data.get("asset_description")))
+    # Owner must match exactly. A blank owner on a House PTR means the member
+    # themself, not "unknown": Moskowitz's PTR 20034963 lists AMAT bought
+    # for two child accounts AND (owner blank) his own account the same day.
     if trade_data.get("owner"):
-        filters.append(or_(Trade.owner == trade_data["owner"], Trade.owner.is_(None)))
+        filters.append(Trade.owner == trade_data["owner"])
+    else:
+        filters.append(Trade.owner.is_(None))
     return db.query(func.count(Trade.id)).filter(and_(*filters)).scalar() or 0
 
 

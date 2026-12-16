@@ -7,8 +7,8 @@ repeats must survive. Rules, in order:
 
   1. Group rows by member + trade date + side + amount + ticker (or the
      normalized description when there is no ticker).
-  2. Within a group, a blank owner is a copy of the single named owner; with
-     several named owners (Self + Spouse) blank-owner rows are left alone.
+  2. A blank owner means the filer. It is treated as a copy of the single
+     named owner only when wording or filing date differ (another source).
   3. Per owner, keep one row (named owner, earliest filing first) — or, for
      undated Senate archive rows, as many as the Senate archive lists.
   4. Safety nets: restore any deletion that would leave us holding fewer
@@ -89,8 +89,20 @@ def plan(ours, archive, uw_trades):
         for t in v:
             if t["owner"]:
                 parts[t["owner"]].append(t)
-            elif len(named) <= 1:
-                parts[next(iter(named), None)].append(t)
+        for t in v:
+            if t["owner"]:
+                continue
+            # A blank owner on a PTR means the filer (Moskowitz PTR 20034963:
+            # AMAT for two child accounts + his own, same filing). Treat it
+            # as a copy of the named-owner row only when it plainly came from
+            # another source: different wording or a different filing date.
+            twin = None
+            if len(named) == 1:
+                o = next(iter(named))
+                if all(norm(t["asset_description"]) != norm(x["asset_description"]) or FD(t) != FD(x)
+                       for x in parts[o]):
+                    twin = o
+            parts[twin].append(t)
         for rows in parts.values():
             if len(rows) < 2:
                 continue
