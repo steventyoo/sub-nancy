@@ -64,10 +64,11 @@ def present(p, by_tk, by_amt_notk, by_amt_any):
     return (b + (amt,)) in by_amt_any
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--fix", action="store_true")
-    a = ap.parse_args()
+def main(fix=None):
+    if fix is None:
+        ap = argparse.ArgumentParser()
+        ap.add_argument("--fix", action="store_true")
+        fix = ap.parse_args().fix
 
     n_ours, by_tk, by_amt_notk, by_amt_any = our_keys()
     names = roster()
@@ -107,13 +108,13 @@ def main():
             print("   e.g.", p["member_name"], str(p["transaction_date"])[:10], p["transaction_type"],
                   p["ticker"], p["amount_low"], "filed", str(p["filing_date"])[:10])
 
-    if a.fix and missing:
-        new = 0
+    new = 0
+    if fix and missing:
         batch = [raw for raw, _ in missing]
         for i in range(0, len(batch), 75):
             new += _post("/api/admin/ingest-uw-raw", {"raw": batch[i:i + 75]}).get("new", 0)
         print(f"FIX: posted {len(batch)} missing rows, {new} ingested as new")
-    return len(missing)
+    return {"checked": checked, "missing": len(missing), "fixed": new, "profiles_failed": len(failed)}
 
 
 if __name__ == "__main__":

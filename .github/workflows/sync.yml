@@ -31,6 +31,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # The completeness audit reuses the production parser and name
+      # normalizer (src/), so it needs the app's dependencies.
+      - name: Install dependencies
+        run: pip install -q -r requirements.txt
       - name: Run off-Railway sync
         run: python scripts/daily_sync.py
 

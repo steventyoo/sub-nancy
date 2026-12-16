@@ -152,6 +152,21 @@ def main():
         if days_behind > 7:
             fail = f"DATA STALE — latest filing {lf} is {days_behind} days behind"
 
+    # 4. Completeness (added 2026-12-16): every check above measures freshness,
+    #    which stayed green while thousands of trades were missing. Once a day
+    #    (11:00 UTC run, or any manual run) compare every sitting member's UW
+    #    record against our DB, ingest what's missing, and fail if anything
+    #    couldn't be filled.
+    if not fail and (datetime.now(timezone.utc).hour == 11 or os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"):
+        from completeness_audit import main as audit
+        a = audit(fix=True)
+        unfilled = a["missing"] - a["fixed"]
+        print(f"COMPLETENESS: {a['checked']} UW trades checked, {a['missing']} missing, "
+              f"{a['fixed']} filled, {unfilled} unfilled")
+        if unfilled > 5:
+            fail = (f"INCOMPLETE — {unfilled} trades Unusual Whales lists are missing from our DB "
+                    "and could not be ingested (run scripts/completeness_audit.py)")
+
     if fail:
         print(f"::error::{fail}")
         sys.exit(1)
