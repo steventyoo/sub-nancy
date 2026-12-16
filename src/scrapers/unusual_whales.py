@@ -58,6 +58,40 @@ def _normalize_tx_type(txn: str | None) -> str | None:
     return txn
 
 
+_SHIFTED_TICKER = re.compile(r"\(([A-Z][A-Z0-9.\-]{0,6})\)")
+# The PTR side code: P / S / S (partial) / E, standing alone. It can sit before
+# the ticker, after "[ST]", or on its own line. Lookarounds keep it from
+# matching inside "S&P" or "P.L.C.".
+_SHIFTED_SIDE = re.compile(r"(?<![A-Za-z.&'])(S \(partial\)|S|P|E)(?![A-Za-z.&'])")
+_OWNER_CODES = {"SP": "spouse", "JT": "joint", "DC": "child", "SELF": "self"}
+
+
+def _repair_shifted_row(tx: dict) -> dict:
+    """Some UW rows come with columns shifted: `txn_type` holds the raw asset
+    line from the House PTR ("AutoZone, Inc. Common Stock (AZO) S [ST] ...")
+    and `issuer` holds the owner code ("SP"). Recover ticker, side and owner
+    from that text so the trade isn't dropped or stored with garbage type.
+    """
+    tt = tx.get("txn_type") or ""
+    if not tt or _normalize_tx_type(tt) in ("Purchase", "Sale", "Sale (Full)", "Sale (Partial)", "Exchange"):
+        return tx
+    head = tt.split("FILING STATUS")[0]
+    tickers = _SHIFTED_TICKER.findall(head)
+    side = _SHIFTED_SIDE.search(re.sub(r"\([A-Z][A-Z0-9.\-]{0,6}\)|\[[A-Z]{2}\]", " ", head))
+    if not tickers or not side:
+        return tx
+    code = side.group(1)
+    fixed = dict(tx)
+    fixed["symbol"] = fixed.get("symbol") or tickers[-1]
+    fixed["txn_type"] = {"P": "Buy", "E": "Exchange", "S (partial)": "Sell (partial)"}.get(code, "Sell")
+    owner = (tx.get("issuer") or "").strip().upper()
+    if owner in _OWNER_CODES:
+        fixed["affiliation"] = _OWNER_CODES[owner]
+    fixed["issuer"] = " ".join(head.split())
+    fixed["notes"] = tt
+    return fixed
+
+
 def _normalize_owner(affil: str | None) -> str | None:
     if not affil:
         return None
@@ -130,12 +164,13 @@ def _parse_date(s: str | None) -> datetime | None:
 def _parse_trade(tx: dict) -> dict | None:
     """Parse a single UW trade dict into our internal format."""
     try:
+        tx = _repair_shifted_row(tx)
         member_name = _clean_member_name(tx.get("name"), tx.get("reporter"))
         if not member_name:
             return None
 
         symbol = (tx.get("symbol") or "").strip() or None
-        if symbol and (symbol == "--" or len(symbol) > 10):
+        if symbol and (symbol in ("--", "N/A", "n/a", "NA") or len(symbol) > 10):
             symbol = None
 
         amount_low, amount_high = _parse_amount(tx.get("amounts"))
