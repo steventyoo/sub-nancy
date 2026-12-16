@@ -17,7 +17,17 @@ elif IS_VERCEL:
 else:
     engine_kwargs["pool_pre_ping"] = True
 
-engine = create_engine(settings.database_url, **engine_kwargs)
+# Name the driver explicitly. A bare postgresql:// URL lets SQLAlchemy pick
+# its default driver, and SQLAlchemy 2.1 switched that default from psycopg2
+# (which we install) to psycopg 3 (which we don't) — an unpinned rebuild on
+# 2026-12-15 crashed every deploy with "No module named 'psycopg'".
+db_url = settings.database_url
+for prefix in ("postgres://", "postgresql://"):
+    if db_url.startswith(prefix):
+        db_url = "postgresql+psycopg2://" + db_url[len(prefix):]
+        break
+
+engine = create_engine(db_url, **engine_kwargs)
 SessionLocal = sessionmaker(bind=engine)
 
 
