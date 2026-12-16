@@ -93,8 +93,17 @@ def _clean_member_name(name: str | None, reporter: str | None) -> str | None:
     Examples:
       name="Jim Banks", reporter="James Banks" → "Jim Banks"
       name="Susie Lee", reporter="Hon. Susie Lee" → "Susie Lee"
+      name="Maria Elvira", reporter="Hon. Maria Elvira Salazar" → "Maria Elvira Salazar"
+
+    UW sometimes truncates `name` to the first names, dropping the surname
+    ("Maria Elvira"). When the reporter field is that same name plus more,
+    use the reporter so the trade lands on the real member.
     """
-    return (name or reporter or "").strip() or None
+    name = (name or "").strip()
+    rep = re.sub(r"^(hon\.?|honorable)\s+", "", (reporter or "").strip(), flags=re.I)
+    if name and rep.lower().startswith(name.lower() + " "):
+        return rep
+    return name or rep or None
 
 
 def _parse_date(s: str | None) -> datetime | None:

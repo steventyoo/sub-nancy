@@ -1816,6 +1816,31 @@ def dedupe_smart(db: Session = Depends(get_db)):
     }
 
 
+@router.post("/admin/merge-member")
+def merge_member(payload: dict, db: Session = Depends(get_db)):
+    """Fold one member row into another: move its trades and committee links,
+    then delete it. For splits name matching can't catch, e.g. UW's truncated
+    "Maria Elvira" vs "Maria Elvira Salazar" (surnames differ, so
+    same_person() keeps them apart). Body: {"from_id": 967, "into_id": 813}.
+    Run dedupe-trades afterwards to drop rows that now coincide.
+    """
+    from src.db.models import MemberCommittee
+
+    src = db.query(Member).filter(Member.id == payload.get("from_id")).first()
+    dst = db.query(Member).filter(Member.id == payload.get("into_id")).first()
+    if not src or not dst or src.id == dst.id:
+        return {"error": "from_id and into_id must be two existing, different members"}
+    for f in ("party", "state", "district"):
+        if not getattr(dst, f) and getattr(src, f):
+            setattr(dst, f, getattr(src, f))
+    moved = db.query(Trade).filter(Trade.member_id == src.id).update({"member_id": dst.id})
+    db.query(MemberCommittee).filter(MemberCommittee.member_id == src.id).update({"member_id": dst.id})
+    merged_name = src.name
+    db.delete(src)
+    db.commit()
+    return {"merged": merged_name, "into": dst.name, "trades_moved": moved}
+
+
 @router.post("/admin/dedupe-trades")
 def dedupe_trades(db: Session = Depends(get_db)):
     """Collapse duplicate TRADE rows created when the same real filing is
