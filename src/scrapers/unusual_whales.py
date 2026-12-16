@@ -76,9 +76,14 @@ def _normalize_owner(affil: str | None) -> str | None:
 
 
 def _normalize_chamber(c: str | None) -> str:
-    if not c:
-        return "Senate"
-    return "House" if c.lower().strip() == "house" else "Senate"
+    # UW also lists executive-branch officials (cabinet, agency heads). They
+    # used to fall through to "Senate", polluting the Senate filter.
+    c = (c or "").lower().strip()
+    if c == "house":
+        return "House"
+    if c == "executive":
+        return "Executive"
+    return "Senate"
 
 
 def _normalize_party(p: str | None) -> str | None:

@@ -22,6 +22,30 @@ _CANONICAL_NAMES = {
     "mcconnell": "Mitch McConnell",
 }
 
+# Full legal name -> the name the member goes by. Older sources (Capitol
+# Trades, Senate archive) file under legal names, Unusual Whales under common
+# ones, and same_person() can't tie e.g. Gerald/Jerry or Rochelle/Chellie, so
+# each member was split across two rows. Keyed on the whole normalized name so
+# only that exact person is remapped.
+_NAME_ALIASES = {
+    "gerald moran": "Jerry Moran",
+    "william hagerty": "Bill Hagerty",
+    "william keating": "Bill Keating",
+    "rochelle pingree": "Chellie Pingree",
+    "christine smith": "Tina Smith",
+    "susan lofgren": "Zoe Lofgren",
+    "george kelly": "Mike Kelly",
+    "john ricketts": "Pete Ricketts",
+    "john williams": "Roger Williams",
+    "rebecca sherrill": "Mikie Sherrill",
+    "william steube": "Greg Steube",
+    "anthony wied": "Tony Wied",
+    "elizabeth fletcher": "Lizzie Fletcher",
+    "james scott": "Austin Scott",
+    "clifford franklin": "Scott Franklin",
+    "scott scott franklin": "Scott Franklin",
+}
+
 
 def _proper_case_token(tok: str) -> str:
     """Capitalize a name token correctly: McConnell, MacArthur, O'Brien,
@@ -93,6 +117,9 @@ def normalize_member_name(raw: str) -> str:
     result = _proper_case(cleaned)
 
     # Apply canonical-name override for known legal-vs-common mismatches
+    alias = _NAME_ALIASES.get(result.lower())
+    if alias:
+        return alias
     parts = result.split()
     if parts:
         canon = _CANONICAL_NAMES.get(parts[-1].lower())

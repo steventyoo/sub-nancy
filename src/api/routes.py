@@ -1841,6 +1841,27 @@ def merge_member(payload: dict, db: Session = Depends(get_db)):
     return {"merged": merged_name, "into": dst.name, "trades_moved": moved}
 
 
+@router.post("/admin/set-chamber")
+def set_chamber(payload: dict, db: Session = Depends(get_db)):
+    """Relabel members' chamber by exact name, e.g. executive-branch officials
+    that the UW parser used to file under "Senate".
+    Body: {"names": ["Linda E McMahon", ...], "chamber": "Executive"}.
+    """
+    from src.services.trade_service import normalize_member_name
+
+    chamber = payload.get("chamber")
+    if chamber not in ("House", "Senate", "Executive"):
+        return {"error": "chamber must be House, Senate or Executive"}
+    wanted = {normalize_member_name(n).lower() for n in payload.get("names", []) if n}
+    changed = []
+    for m in db.query(Member).all():
+        if normalize_member_name(m.name).lower() in wanted and m.chamber != chamber:
+            m.chamber = chamber
+            changed.append(m.name)
+    db.commit()
+    return {"chamber": chamber, "relabeled": changed}
+
+
 @router.post("/admin/dedupe-trades")
 def dedupe_trades(db: Session = Depends(get_db)):
     """Collapse duplicate TRADE rows created when the same real filing is
