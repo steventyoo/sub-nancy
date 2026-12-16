@@ -48,7 +48,7 @@ norm = lambda x: re.sub(r"\s+", " ", (x or "").lower()).strip()  # noqa: E731
 TK = lambda t: (t.get("ticker") or "").upper()  # noqa: E731
 TD = lambda t: (t.get("transaction_date") or "")[:10]  # noqa: E731
 FD = lambda t: (t.get("filing_date") or "")[:10]  # noqa: E731
-from completeness_audit import surname as last  # noqa: E402  (suffix-aware: "David A Perdue , Jr")
+from completeness_audit import base, surname as last  # noqa: E402  (suffix-aware: "David A Perdue , Jr")
 
 
 def _get(url, timeout=300):
@@ -115,8 +115,10 @@ def plan(ours, archive, uw_trades):
                 why[t["id"]] = r
 
     # Safety nets against UW's own counts.
-    coarse = lambda m, td, ty, lo: (nm(m).lower(), str(td)[:10], ty, lo)  # noqa: E731
-    fine = lambda m, td, ty, tk, lo: (nm(m).lower(), str(td)[:10], ty, (tk or "").upper(), lo)  # noqa: E731
+    # Identity = surname + first initial (UW says "Josh Gottheimer", we store
+    # "Joshua Gottheimer"; a full-name key silently skipped the check).
+    coarse = lambda m, td, ty, lo: base(m, td, ty) + (lo,)  # noqa: E731
+    fine = lambda m, td, ty, tk, lo: base(m, td, ty) + ((tk or "").upper(), lo)  # noqa: E731
     uw_c = collections.Counter(coarse(p["member_name"], p["transaction_date"], p["transaction_type"],
                                       p["amount_low"]) for p in uw_trades)
     uw_f = collections.Counter(fine(p["member_name"], p["transaction_date"], p["transaction_type"],
