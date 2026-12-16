@@ -105,11 +105,13 @@ def main():
     except Exception:
         total_after_ingest = None
 
-    # Cleanup: dedupe members, collapse cross-source duplicate trade rows,
-    # normalize names
+    # Cleanup: dedupe members, normalize names. (dedupe-trades is NOT called
+    # any more: it collapsed every identical row, including trades the
+    # Senate's own filings list several times — e.g. one purchase per child
+    # account — so it fought the scraper, which re-added them each run.
+    # Ingest now blocks cross-source duplicates itself, and the daily
+    # dedupe_audit below verifies it against source counts.)
     post("/api/admin/dedupe-smart", {})
-    dt = post("/api/admin/dedupe-trades", {})
-    print(f"Duplicate trade rows removed: {dt.get('duplicate_trade_rows_deleted', 0)}")
     post("/api/admin/normalize-member-names", {})
 
     # Slack daily report

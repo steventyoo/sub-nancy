@@ -4,7 +4,7 @@ import logging
 import re
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import Session
 
 from src.db.models import Member, Sector, Trade
@@ -300,6 +300,10 @@ def _lookup_yfinance(ticker: str) -> tuple[str | None, str | None, str | None]:
     return None, None, None
 
 
+# Advisory-lock namespace for ingest (per member: base + member id).
+_INGEST_LOCK_BASE = 815_000_000
+
+
 def _norm_desc(s: str | None) -> str:
     return re.sub(r"\s+", " ", (s or "").lower()).strip()
 
@@ -389,7 +393,15 @@ def ingest_trades(db: Session, raw_trades: list[dict]) -> int:
                  raw.get("transaction_type"), raw.get("amount_low"),
                  raw.get("ticker") or _norm_desc(raw.get("asset_description")), raw.get("owner"))
             listed[k] = listed.get(k, 0) + 1
+            # Serialize check-then-insert per member. Railway runs 2 uvicorn
+            # workers, each with its own scheduler, and the GitHub sync posts
+            # concurrently; without this, two writers both saw "hold 1, source
+            # lists 2" and each inserted one (found 2026-12-16). The lock is
+            # transaction-scoped: released by the commit/rollback below.
+            if db.bind is not None and db.bind.dialect.name == "postgresql":
+                db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _INGEST_LOCK_BASE + member.id})
             if existing_copies(db, member.id, trade_data) >= listed[k]:
+                db.commit()  # ends the transaction -> releases the lock (keeps any new member row)
                 continue
 
             trade = Trade(

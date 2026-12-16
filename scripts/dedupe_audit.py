@@ -48,7 +48,7 @@ norm = lambda x: re.sub(r"\s+", " ", (x or "").lower()).strip()  # noqa: E731
 TK = lambda t: (t.get("ticker") or "").upper()  # noqa: E731
 TD = lambda t: (t.get("transaction_date") or "")[:10]  # noqa: E731
 FD = lambda t: (t.get("filing_date") or "")[:10]  # noqa: E731
-last = lambda n: norm(n).split()[-1] if n else ""  # noqa: E731
+from completeness_audit import surname as last  # noqa: E402  (suffix-aware: "David A Perdue , Jr")
 
 
 def _get(url, timeout=300):
@@ -64,8 +64,15 @@ def _arc_date(v):
 
 
 def plan(ours, archive, uw_trades):
+    # The Senate's own PTRs list some trades several times as separate line
+    # items (e.g. Wyden buying NVDA for three child accounts, one filing),
+    # so the archive's count is the floor for undated Senate rows — ticker
+    # or not.
+    def _ident(ticker, desc):
+        tk = (ticker or "").strip().upper()
+        return tk if tk and tk != "--" else norm(desc)
     arcN = collections.Counter((last(a.get("senator")), _arc_date(a.get("transaction_date")),
-                                norm(a.get("asset_description"))) for a in archive)
+                                _ident(a.get("ticker"), a.get("asset_description"))) for a in archive)
     core = lambda t: (t["member_name"], TD(t), t["transaction_type"], TK(t),  # noqa: E731
                       t["amount_low"], t["amount_high"]) + (() if TK(t) else (norm(t["asset_description"]),))
     rank = lambda t: (t["owner"] is None, FD(t) == "", FD(t) or "9999", t["id"])  # noqa: E731
@@ -89,8 +96,9 @@ def plan(ours, archive, uw_trades):
                 continue
             rows.sort(key=rank)
             keep, allow = rows[0], 1
-            if keep["chamber"] == "Senate" and not FD(keep) and not TK(keep):
-                allow = max(1, arcN.get((last(keep["member_name"]), TD(keep), norm(keep["asset_description"])), 0))
+            if keep["chamber"] == "Senate" and not FD(keep):
+                allow = max(1, arcN.get((last(keep["member_name"]), TD(keep),
+                                         _ident(keep["ticker"], keep["asset_description"])), 0))
             for t in rows[allow:]:
                 f1, f2 = FD(keep), FD(t)
                 if t["owner"] is None and keep["owner"]:
