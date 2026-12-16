@@ -365,6 +365,10 @@ def ingest_trades(db: Session, raw_trades: list[dict]) -> int:
     listed: dict[tuple, int] = {}
 
     for i, raw in enumerate(raw_trades):
+        # House Clerk index rows ("PTR Original", "Extension", "New Filer")
+        # are filing metadata, not trades: no trade date, ticker or amount.
+        if not raw.get("transaction_date") and raw.get("amount_low") is None and not raw.get("ticker"):
+            continue
         try:
             with db.no_autoflush:
                 member = get_or_create_member(
