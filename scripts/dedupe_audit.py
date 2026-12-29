@@ -152,7 +152,12 @@ def plan(ours, archive, uw_trades):
     for t in ours:
         if t["id"] not in dele or t["id"] in restore:
             kept_text[core(t)].add(norm(t["asset_description"]))
-    final = [t for t in delete if t["id"] not in restore and not (
+    # Ids confirmed real against the filing itself. Needed because the UW
+    # safety net only sees each member's newest ~100 trades: once verified
+    # repeats age out of that window they would otherwise be flagged again.
+    vpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dedupe_verified.json")
+    verified = {int(k) for k in json.load(open(vpath))["verified"]} if os.path.exists(vpath) else set()
+    final = [t for t in delete if t["id"] not in restore and t["id"] not in verified and not (
         t["owner"] is None and norm(t["asset_description"]) not in kept_text[core(t)])]
     return final, why
 

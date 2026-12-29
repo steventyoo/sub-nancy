@@ -1,0 +1,21 @@
+{
+  "_why": "Repeat copies checked line by line against the official filing and found to be real separate transactions (e.g. one sale per child's trust). dedupe_audit never flags these ids. Add an id only after reading the PTR.",
+  "verified": {
+    "212302": "McBath PPL 06/22/2026 - PTR 20035402 lists 2 identical SP purchases",
+    "210801": "Hern AAPL 09/08/2026 - PTR 20035491 lists 2 DC sales",
+    "210802": "Hern BSX 09/03/2026 - PTR 20035491 lists 3 DC sales (three children's trusts)",
+    "210803": "Hern BSX 09/03/2026 - same as above",
+    "210804": "Hern VUZI 09/03/2026 - PTR 20035491 lists 2 DC sales",
+    "210805": "Hern LMT 09/02/2026 - PTR 20035491 lists 2 JT sales",
+    "210806": "Hern ROK 09/02/2026 - PTR 20035491 lists 2 JT sales",
+    "29446": "Moskowitz ROP 02/27/2026 - PTR 20034129 lists DC acct 5, DC acct 6, self acct 1",
+    "16007": "Moskowitz PEP 12/02/2025 - PTR 20033760 lists DC acct 5 and DC acct 6",
+    "17486": "Moskowitz 10/10/2025 - PTR 20033421 lists DC acct 5 and DC acct 6",
+    "17491": "Moskowitz 10/10/2025 - PTR 20033421 lists DC acct 5 and DC acct 6",
+    "17493": "Moskowitz 10/10/2025 - PTR 20033421 lists DC acct 5 and DC acct 6",
+    "17495": "Moskowitz 10/10/2025 - PTR 20033421 lists DC acct 5 and DC acct 6",
+    "17497": "Moskowitz 10/10/2025 - PTR 20033421 lists DC acct 5 and DC acct 6",
+    "17499": "Moskowitz 10/10/2025 - PTR 20033421 lists DC acct 5 and DC acct 6",
+    "17502": "Moskowitz 10/10/2025 - PTR 20033421 lists DC acct 5 and DC acct 6"
+  }
+}
