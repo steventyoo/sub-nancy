@@ -1049,7 +1049,8 @@ async def cross_source_audit(min_gap: int = 5, db: Session = Depends(get_db)):
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             },
         ) as client:
-            resp = await client.get("https://unusualwhales.com/politics")
+            # politician_data moved from /politics to /politics/politicians (2026-12-23)
+            resp = await client.get("https://unusualwhales.com/politics/politicians")
             m = re.search(
                 r'<script id="__NEXT_DATA__" type="application/json">(.+?)</script>',
                 resp.text,
@@ -1178,7 +1179,8 @@ def _run_backfill_discrepancies():
             },
         ) as client:
             # 1. Get UW politician_data with total_trades counts
-            resp = await client.get("https://unusualwhales.com/politics")
+            # (moved from /politics to /politics/politicians on 2026-12-23)
+            resp = await client.get("https://unusualwhales.com/politics/politicians")
             m = re.search(
                 r'<script id="__NEXT_DATA__" type="application/json">(.+?)</script>',
                 resp.text,

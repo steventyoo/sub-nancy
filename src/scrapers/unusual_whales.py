@@ -200,6 +200,24 @@ def _parse_trade(tx: dict) -> dict | None:
         return None
 
 
+def raw_rows_from_page_props(pp: dict) -> list[dict]:
+    """Raw trade rows from UW's /politics pageProps.
+
+    Until 2026-12-23 they sat in a flat `trade_data` list. UW now groups them
+    by filing: `filings` is a list of lists, one inner list per PTR. Accept
+    either shape so the next reshuffle back doesn't silently empty the feed.
+    """
+    rows: list[dict] = []
+    for key in ("trade_data", "filings", "trades"):
+        for item in pp.get(key) or []:
+            for r in item if isinstance(item, list) else [item]:
+                if isinstance(r, dict) and "txn_type" in r:
+                    rows.append(r)
+        if rows:
+            break
+    return rows
+
+
 def _extract_trades_from_html(html: str) -> list[dict]:
     """Extract the trade_data array from UW's __NEXT_DATA__ JSON blob."""
     m = re.search(
@@ -216,9 +234,7 @@ def _extract_trades_from_html(html: str) -> list[dict]:
         logger.error(f"UW __NEXT_DATA__ JSON decode failed: {e}")
         return []
 
-    raw_trades = (
-        data.get("props", {}).get("pageProps", {}).get("trade_data", [])
-    )
+    raw_trades = raw_rows_from_page_props(data.get("props", {}).get("pageProps", {}))
     parsed = []
     for tx in raw_trades:
         p = _parse_trade(tx)

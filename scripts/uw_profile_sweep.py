@@ -45,8 +45,14 @@ def _page_props(url, retries=3):
 
 def roster():
     """Sitting members (and officials) UW lists with at least one trade."""
-    pp = _page_props(UW + "/politics") or {}
-    return [p["full_name"] for p in pp.get("politician_data", [])
+    # The member list moved from /politics to /politics/politicians on
+    # 2026-12-23; try the new page first and keep the old one as a fallback.
+    pols = []
+    for path in ("/politics/politicians", "/politics"):
+        pols = (_page_props(UW + path) or {}).get("politician_data") or []
+        if pols:
+            break
+    return [p["full_name"] for p in pols
             if p.get("is_current_member") and (p.get("total_trades") or 0) > 0 and p.get("full_name")]
 
 

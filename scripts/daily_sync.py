@@ -63,7 +63,15 @@ def main():
         html = get("https://unusualwhales.com/politics")
         m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.+?)</script>', html, re.DOTALL)
         if m:
-            raw = json.loads(m.group(1)).get("props", {}).get("pageProps", {}).get("trade_data", [])
+            pp = json.loads(m.group(1)).get("props", {}).get("pageProps", {})
+            # Flat `trade_data` until 2026-12-23; now `filings`, a list of
+            # per-PTR lists. Accept both.
+            for key in ("trade_data", "filings"):
+                for item in pp.get(key) or []:
+                    raw.extend(r for r in (item if isinstance(item, list) else [item])
+                               if isinstance(r, dict) and "txn_type" in r)
+                if raw:
+                    break
     except Exception as e:
         print(f"UW page fetch failed: {e}")
     # Small batches: per-trade commits + sector enrichment make a 400-trade
